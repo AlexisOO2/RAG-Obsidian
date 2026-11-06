@@ -1,0 +1,12 @@
+qdrant_client
+langgraph
+langchain-openai
+pydantic
+langchain-qdrant
+langchain
+langchain-text-splitters
+fastembed
+torch
+lmstudio
+transformers
+
