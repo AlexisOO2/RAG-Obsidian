@@ -64,5 +64,30 @@ class QdrantController(VectorDBController):
                 wait=True
             )
             print(f"Procesados {min(i + batch_size, total_chunks)} / {total_chunks} puntos")
+    
+    def search(self, query_dense, query_sparse, k=10):
+        results = self.qClient.query_points(
+            collection_name=self.collection_name,
+            prefetch = [
+                models.Prefetch(
+                    query=query_dense,
+                    using="dense",
+                    limit=k,
+                    ),
+                models.Prefetch(
+                    query=query_sparse,
+                    using="sparse",
+                    limit=k,
+                    ),
+                ],
+            query=models.FusionQuery(fusion=models.Fusion.RRF),
+            limit=k,
+            with_payload=True,
+            # query_filter = models.Filter(
+            #     must=[
+            #         models.FieldCondition(key="len", range=models.Range(gte=6))
+            #     ]
+            # )
+        )
 
-        #TODO - def get()
+        return results

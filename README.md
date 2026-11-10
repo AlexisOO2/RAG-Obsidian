@@ -31,6 +31,8 @@ ColPali o similares para PDFs
 Chunks de 500 a 1000 palabras.
 
 - Base de datos para guardar el historial de conversaciones.
+- Agente de corrección de fallos ortograficos.
+- Agente o algoritmo para enriquezer los tags u otros metadatos.
 
 # Probar
 - Probar chunking jerarquico por encabezados (markdown): MarkdownNodePardser o HierarchicalNodeParser de LLamaIndex
@@ -44,7 +46,10 @@ contextwindow:
 - rerank: 1k
 - llm: 65k
 
+- Mirar como unificar la obtencion de llms y embeddings
+- Probar si el sistema mejora pasandolo todo a lowercase + stemming o lemmatization + enrichment
 - Aplicar un paso de normalizacion de texto que corrija errores ortograficos usando LLMs.
 - Canviar los headers en los que se dividen los chunks.
 - Mirar el mejor método de quantización.
+- Unificar fuente de llm's y embbeddings
 # Definir dataset de pruebas

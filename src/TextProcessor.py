@@ -53,4 +53,3 @@ class TextProcessor:
         chunks = text_splitter.split_documents(md_header_splits)
 
         return(chunks)
-

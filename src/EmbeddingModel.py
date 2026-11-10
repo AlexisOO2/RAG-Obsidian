@@ -21,4 +21,3 @@ class EmbeddingModel():
 
     def getSparseModel(self):
         return self.sparse_model
-

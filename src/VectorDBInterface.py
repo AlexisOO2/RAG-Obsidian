@@ -11,6 +11,6 @@ class VectorDBController(ABC):
     def upload_batched(self, chunks, batch_size) -> None:
         pass
 
-    # @abstractmethod
-    # def get():
-    #     pass
+    @abstractmethod
+    def search(self, query_dense, query_sparse, k):
+        pass
