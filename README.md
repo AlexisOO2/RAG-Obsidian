@@ -7,7 +7,7 @@ Actualmente el proyecto se ejecuta con `python RAG.py op args`, donde op es la o
 - Upload: Sube todos los documentos que se encuentran en un fichero p.e `python RAG.py upload ..\Source_Prototype`.
 - Search: Realiza una query sobre la base de datos p.e `python RAG.py search Coste del algoritmo de Dijkstra`.
 
-
+-----------------------
 
 - Procesar .md y pdfs por separado y ignorar código.
 - Diferentes formas de dividir los documentos por chunks, probar:
