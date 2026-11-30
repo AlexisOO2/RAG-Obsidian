@@ -2,21 +2,19 @@ from VectorDBInterface import VectorDBController
 from qdrant_client import QdrantClient, models
 from qdrant_client.models import VectorParams, Distance, PointStruct
 
-#TODO: Crear un param object con los parámetros que necesita conocer Qdrant, dimensiones, distancia, m, ...
-
 class QdrantController(VectorDBController):
-    def __init__(self,collection_name: str="RAG Collection", qdrant_url: str="http://localhost:6333"):
+    def __init__(self,embedding_dim, collection_name: str="RAG Collection", qdrant_url: str="http://localhost:6333", hnsw_m = 0):
         self.collection_name = collection_name
         self.qClient = QdrantClient(url=qdrant_url)
         self.vectors_config ={
-                    "dense": models.VectorParams(size=768, distance=Distance.COSINE),
+                    "dense": models.VectorParams(size=embedding_dim, distance=Distance.COSINE),
                     "multivector": models.VectorParams(
-                        size=768,
+                        size=embedding_dim,
                         distance=models.Distance.COSINE,
                         multivector_config=models.MultiVectorConfig(
                             comparator=models.MultiVectorComparator.MAX_SIM
                         ),
-                        hnsw_config=models.HnswConfigDiff(m=0),
+                        hnsw_config=models.HnswConfigDiff(m=hnsw_m),
                     )
                 }
         self.sparse_vectors_config={"sparse": models.SparseVectorParams()}

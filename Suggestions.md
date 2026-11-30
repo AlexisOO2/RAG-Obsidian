@@ -21,7 +21,6 @@ Keep it to 2–3 nodes; add a router node (answer vs. "I don't know") later as a
 
 ### 2. Fix runtime blockers first (cheap, unblocks everything)
 
-- `QdrantController.search()` uses `using="semantic"` but vectors are named `"dense"`/`"sparse"`/`"multivector"` → crashes on a fresh collection. Use `"dense"`.
 - Point IDs restart at 0 every run → re-runs silently overwrite points. Fix: (a) drop + recreate the collection each run, or (b) deterministic IDs like `sha1(filename + chunk_text)` — dedupes and enables incremental indexing later.
 - Give `main.py` a real entrypoint (`if __name__ == "__main__":`) instead of the never-called `__main__()` function.
 
@@ -207,3 +206,171 @@ Work top-down; each phase ends with something runnable and verifiable. Check ite
 ### Phase 6 — Conversation history
 
 - [ ] LangGraph checkpointer + SQLite (`SqliteSaver`); persist chat sessions
+
+
+# Sugerencias de refactor — gestión de embeddings y tokenizers
+
+Notas para aplicar la reestructuración propuesta (ver conversación del 2026-11-11).
+Objetivo: cada embedding se define en un solo lugar, los modelos se cargan bajo demanda,
+y la configuración (modelos, dimensiones, chunking) vive en una única fuente de verdad.
+
+## Layout objetivo
+
+```
+src/
+  config.py                  # PipelineConfig: única fuente de verdad
+  embeddings/
+    __init__.py              # exports
+    base.py                  # Embedding (ABC): name, vector_type, dim, embed_batch()
+    dense.py                 # DenseEmbedding            (LM Studio)
+    sparse.py                # SpladeSparseEmbedding     (HF + pooling SPLADE)
+    multivector.py           # ColbertMultivectorEmbedding (LM Studio)
+    registry.py              # EmbeddingRegistry: carga perezosa + caché
+    service.py               # EmbeddingService: fachada embed_texts()
+  chunking/
+    markdown_chunker.py      # MarkdownChunker (sin modelos)
+  db/
+    qdrant_controller.py     # QdrantController + VectorPoint
+  pipeline.py                # Pipeline: composition root (ingest / search)
+  main.py                    # solo pegamento CLI
+```
+
+## Contenido detallado: `config.py` y `embeddings/__init__.py`
+
+### `config.py` — única fuente de verdad para la configuración
+
+```python
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class PipelineConfig:
+    """Configuración central del pipeline.
+
+    Aquí se declaran los modelos, dimensiones y parámetros una sola vez;
+    el resto de las piezas (embeddings, Qdrant, chunking) lee de aquí.
+    """
+    # Modelos
+    dense_model_name: str = "text-embedding-embeddinggemma-300m-qat"
+    multivector_model_name: str = "text-embedding-colbertv2.0"
+    sparse_model_repo: str = "naver/splade-v3-distilbert"
+
+    # Dimensiones (compartidas por embeddings y configuración de Qdrant)
+    dense_dim: int = 768
+    multivector_dim: int = 768
+
+    # Chunking
+    chunk_size: int = 1024
+    chunk_overlap: int = 30
+
+    # Base de datos
+    collection_name: str = "RAG Collection"
+    qdrant_url: str = "http://localhost:6333"
+```
+
+Cada valor que hoy está hardcodeado en algún sitio tiene una única casa aquí,
+con un consumidor claro:
+
+| Campo | Lo lee |
+|---|---|
+| `dense_model_name` | `DenseEmbedding` (vía builder del registry) |
+| `multivector_model_name` | `ColbertMultivectorEmbedding` |
+| `sparse_model_repo` | `SpladeSparseEmbedding` |
+| `dense_dim`, `multivector_dim` | **Ambos**: las clases de embedding *y* `QdrantController.vectors_config` — hoy este valor está duplicado como número mágico en dos archivos |
+| `chunk_size`, `chunk_overlap` | `MarkdownChunker` (hoy defaults hardcodeados en `TextProcessor.markdown_header_chunking`) |
+| `collection_name`, `qdrant_url` | `QdrantController` (hoy defaults del constructor) |
+
+Decisiones de diseño:
+
+- **Dataclass con valores por defecto** → `PipelineConfig()` funciona sin argumentos,
+  se conserva el comportamiento actual de "simplemente ejecutar". Sigue siendo posible
+  sobreescribir por ejecución: `PipelineConfig(qdrant_url="http://otro-host:6333")`.
+- **`frozen=True`** → inmutable una vez creada. Se pasa a varias piezas; congelarla
+  evita mutaciones accidentales y permite compartir el objeto con seguridad.
+- **Solo datos, sin lógica** — el registry construye modelos a partir de ella y el
+  controller lee dimensiones de ella. Si cambia el modelo denso a uno de 1024 dims,
+  se cambian `dense_model_name` y `dense_dim` aquí y nada más.
+
+Extenderlo es mecánico: un embedding nuevo = añadir sus campos (nombre + dim) aquí,
+registrarlo en `EmbeddingRegistry._builders` y añadir su entrada en
+`QdrantController.vectors_config`. Si la configuración crece (valores por entorno),
+se puede añadir un loader que lea YAML/JSON hacia este mismo dataclass — para el
+tamaño del prototipo, los defaults bastan.
+
+### `embeddings/__init__.py` — API pública del paquete
+
+```python
+"""Paquete de embeddings: un objeto por modelo + registro y servicio."""
+
+from .base import Embedding
+from .dense import DenseEmbedding
+from .sparse import SpladeSparseEmbedding
+from .multivector import ColbertMultivectorEmbedding
+from .registry import EmbeddingRegistry
+from .service import EmbeddingService
+
+__all__ = [
+    "Embedding",
+    "DenseEmbedding",
+    "SpladeSparseEmbedding",
+    "ColbertMultivectorEmbedding",
+    "EmbeddingRegistry",
+    "EmbeddingService",
+]
+```
+
+Dos funciones:
+
+1. **Hace de `embeddings/` un paquete regular**, para que imports como
+   `from embeddings.registry import EmbeddingRegistry` funcionen limpiamente y los
+   submódulos puedan usar imports relativos entre sí (`from .base import Embedding`).
+   Sin `__init__.py` explícito, Python 3 lo trataría como namespace package (también
+   funciona), pero ser explícito es más claro.
+2. **Define la API pública del paquete**: los consumidores escriben
+   `from embeddings import EmbeddingRegistry, EmbeddingService` en vez de meterse en
+   submódulos. Si luego se renombran o reorganizan los internos, solo cambia este archivo.
+
+Importante: **importar estos módulos NO carga ningún modelo**. Todos los constructores
+(`lms.embedding_model(...)`, `AutoModelForMaskedLM.from_pretrained(...)`) ejecutan en
+tiempo de *instanciación*, y esa solo ocurre dentro de `EmbeddingRegistry.get()` la
+primera vez que se pide. La garantía de carga perezosa viene del registry, no de este archivo.
+
+## Tabla de cambios (viejo → nuevo)
+
+| Actual | Nuevo | Patrón / motivo |
+|---|---|---|
+| `EmbeddingModel` (holder con getters `get*Model()`) | Una clase por modelo en `embeddings/`: `DenseEmbedding`, `SpladeSparseEmbedding`, `ColbertMultivectorEmbedding` | **Strategy** — cada embedding es autocontenido: carga, dispositivo y post-procesamiento propios |
+| Carga eager de los 4 modelos en `TextProcessor.__init__` | `EmbeddingRegistry.get(name)` carga la primera vez que se pide y cachea la instancia | **Lazy Factory / Registry** — nada se carga hasta que hace falta; búsqueda solo carga dense + sparse |
+| Pooling SPLADE dentro de `TextProcessor.generate_sparse_vector()` | Dentro de `SpladeSparseEmbedding.embed_batch()` | Encapsulamiento — la lógica del modelo vive con el modelo |
+| `768` hardcodeado en `QdrantController.vectors_config` | `PipelineConfig.dense_dim` / `multivector_dim`, leídos por ambos lados | Single source of truth (dataclass de config) |
+| Nombres de modelos como strings dentro de `EmbeddingModel.__init__` | Campos de `PipelineConfig` (`dense_model_name`, `sparse_model_repo`, ...) | Single source of truth — cambiar modelo = tocar la config, no el código |
+| Chunking + embeddings en una sola clase (`TextProcessor`) | `MarkdownChunker` (solo texto) + `EmbeddingService` (solo modelos) | **SRP** — separación de responsabilidades |
+| Tres métodos `generate_*` llamados en secuencia desde `main.py` | Una llamada a `embed_texts(texts)`; añadir un embedding nuevo = registrarlo en el registry | **Facade** sobre el registry — el pipeline no necesita saber qué embeddings existen |
+| Global `db`, `tp` pasado de función en función, dataclass `Chunk` dentro de `main.py` | Objeto `Pipeline` (`.ingest()` / `.search()`) + `VectorPoint` en `db/` | **Composition root / DI** — desaparecen los globals y la dataclass redundante (`@dataclass` + `__init__` manual) |
+| Sparse calculado texto a texto, sin loteo | `embed_batch(texts)` por tipo de embedding (LM Studio acepta listas) | Batching — subidas mucho más rápidas |
+
+## Bugs que se arreglan de paso
+
+1. **La GPU nunca se usaba para el sparse**: `TextProcessor.__init__` calcula
+   `device = "cuda" if torch.cuda.is_available() else "cpu"` pero nunca lo usa;
+   el modelo SPLADE jamás recibe `.to(device)`. Solución: cada embedding gestiona
+   su propio dispositivo (`SpladeSparseEmbedding.__init__`).
+2. **`upload_documents()` referencia un global `db`** que solo existe porque
+   `__main__` lo define. Desaparece con el objeto `Pipeline`.
+3. **Dataclass `Chunk` redundante**: declaración `@dataclass` y `__init__` manual
+   con nombres de argumentos distintos; además es un concepto de la capa DB que
+   vivía en `main.py`. Lo sustituye `VectorPoint(id, payload, vectors)`.
+
+## Notas al aplicar
+
+- La forma de ejecutar no cambia: `PYTHONPATH=src python -c "import main; main.__main__()"`
+  (los subpaquetes nuevos son paquetes normales; las imports por nombre siguen funcionando).
+- `CorrectionAgent.py` queda sin tocar (es independiente); si se quiere, puede aplicar
+  el mismo patrón de carga perezosa a su `llm_model` de nivel de módulo.
+- El ABC `VectorDBInterface` se mantiene tal cual — ya estaba bien.
+- Orden sugerido: `config.py` → `embeddings/` (base + clases) → `registry` + `service`
+  → `chunking/` → `db/` → `pipeline.py` → `main.py`.
+
+        self.embedding_model = lms.embedding_model("text-embedding-embeddinggemma-300m-qat")
+        self.multivector_model = lms.embedding_model("text-embedding-colbertv2.0") 
+        self.tokenizer_model = tokenizer = AutoTokenizer.from_pretrained("naver/splade-v3-distilbert")
+        self.sparse_model = AutoModelForMaskedLM.from_pretrained("naver/splade-v3-distilbert")

@@ -4,8 +4,9 @@ from langchain_text_splitters import MarkdownHeaderTextSplitter, RecursiveCharac
 from qdrant_client.models import SparseVector
 
 class TextProcessor:
-    def __init__(self):
-        e = EmbeddingModel()
+    """Class that handles the processing of text chunks and generating vector representations"""
+    def __init__(self, embedding_model, multivector_model, tokenizer_model, sparse_model):
+        e = EmbeddingModel(embedding_model, multivector_model, tokenizer_model, sparse_model)
 
         device = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -15,6 +16,7 @@ class TextProcessor:
         self.multivector_model = e.getMultivectorModel()
 
     def generate_sparse_vector(self, text: str) -> SparseVector:
+        """Generarates and returns the sparse vector representation of a text chunk using the defined tokenizer_model and sparse_model"""
         inputs = self.tokenizer(text, return_tensors="pt", truncation=True, max_length=512)
         with torch.no_grad():
             logits = self.sparse_model(**inputs).logits
@@ -31,12 +33,15 @@ class TextProcessor:
         )
 
     def generate_dense_vector(self,text):
+        """Generates and returns the dense vector representation of a text chunk using the defined embedding_model"""
         return self.embedding_model.embed(text)
 
     def generate_multivector(self,text):
+        """Generates and returns the multivector representation of a text chunk using the defined multivector_model"""
         return self.multivector_model.embed(text)
 
     def markdown_header_chunking(self,text,chunk_size = 1024, chunk_overlap = 30):
+        """Slices a markdown file into chunks of texts according to the Header depth level"""
         markdown_splitter = MarkdownHeaderTextSplitter(
             headers_to_split_on = [
                 ("#", "Header 1"),

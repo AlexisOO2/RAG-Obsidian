@@ -1,3 +1,14 @@
+# Requisitos
+- Es necesario tener una sesión de Qdrant activa, por defecto la URL es `http://localhost:6333/`
+- Es necesario tener el model server de lmstudio activo y tener descargados los modelos de `text-embedding-colbertv2.0` y `<text-embedding-embeddinggemma-300m-qat`, por defecto la URL es `http://127.0.0.1:1234/v1`
+- Instalar dependencias con `pip install -r requirements.txt`
+# Usage
+Actualmente el proyecto se ejecuta con `python RAG.py op args`, donde op es la operación a realizar (upload o search) y args los argumentos de la operación.
+- Upload: Sube todos los documentos que se encuentran en un fichero p.e `python RAG.py upload ..\Source_Prototype`.
+- Search: Realiza una query sobre la base de datos p.e `python RAG.py search Coste del algoritmo de Dijkstra`.
+
+
+
 - Procesar .md y pdfs por separado y ignorar código.
 - Diferentes formas de dividir los documentos por chunks, probar:
 	1. Paragrafos
@@ -46,7 +57,6 @@ contextwindow:
 - rerank: 1k
 - llm: 65k
 
-- Mirar como unificar la obtencion de llms y embeddings
 - Probar si el sistema mejora pasandolo todo a lowercase + stemming o lemmatization + enrichment
 - Aplicar un paso de normalizacion de texto que corrija errores ortograficos usando LLMs.
 - Canviar los headers en los que se dividen los chunks.

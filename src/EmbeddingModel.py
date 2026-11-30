@@ -3,12 +3,12 @@ from transformers import AutoTokenizer, AutoModelForMaskedLM
 from qdrant_client.models import SparseVector
 
 class EmbeddingModel():
-    def __init__(self):
+    def __init__(self, embedding_model, multivector_model, tokenizer_model, sparse_model):
 
-        self.embedding_model = lms.embedding_model("text-embedding-embeddinggemma-300m-qat")
-        self.multivector_model = lms.embedding_model("text-embedding-colbertv2.0") 
-        self.tokenizer_model = tokenizer = AutoTokenizer.from_pretrained("naver/splade-v3-distilbert")
-        self.sparse_model = AutoModelForMaskedLM.from_pretrained("naver/splade-v3-distilbert")
+        self.embedding_model = lms.embedding_model(embedding_model)
+        self.tokenizer_model = AutoTokenizer.from_pretrained(tokenizer_model)
+        self.multivector_model = lms.embedding_model(multivector_model) 
+        self.sparse_model = AutoModelForMaskedLM.from_pretrained(sparse_model)
 
     def getTokenizerModel(self):
         return self.tokenizer_model
